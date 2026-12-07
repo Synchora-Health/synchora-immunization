@@ -1,0 +1,7 @@
+SynchoraHealth immunization module
+
+DoseTiming and its original unit tests are adapted from the SynchoraHealth
+hospital backend. Original project attribution: Ra-Is Silbaway and Synchora Health.
+
+Composer dependencies are separately licensed. Their notices are distributed
+with those dependencies.
