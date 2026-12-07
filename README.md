@@ -2,25 +2,37 @@
 
 A Laravel-compatible Composer library for immunization dose timing, next-due selection, and a clinic-scoped child and dose registry. The Laravel example uses SQLite and a fictional two-dose series. Use synthetic records when running the example.
 
-## Run the example
+## Quick start
 
-Requires PHP 8.2 or later with PDO SQLite, Laravel's standard PHP extensions, and Composer. Run these commands from the clone:
+You'll need Git, PHP 8.2 or later with PDO SQLite and Laravel's standard extensions, Composer, `curl`, and `jq`. Run the following blocks in the same terminal.
 
 ```sh
+git clone https://github.com/Synchora-Health/synchora-immunization.git
+cd synchora-immunization
 composer install
 mkdir -p example/bootstrap/cache
 touch example/database/demo.sqlite
 export APP_ENV=local
-export DEMO_NORTH_TOKEN="$(php -r 'echo bin2hex(random_bytes(32));')"
-export DEMO_SOUTH_TOKEN="$(php -r 'echo bin2hex(random_bytes(32));')"
 php example/artisan migrate
-php -S 127.0.0.1:8080 -t example/public example/public/index.php &
 ```
 
-Use the same shell for the following requests. The first two commands also require `jq`.
+Generate two temporary bearer tokens, one for each demo clinic. The server reads these environment variables when it starts.
+Set `DEMO_PORT` before running this block if port 8080 is already in use.
 
 ```sh
-url=http://127.0.0.1:8080
+export DEMO_NORTH_TOKEN="$(php -r 'echo bin2hex(random_bytes(32));')"
+export DEMO_SOUTH_TOKEN="$(php -r 'echo bin2hex(random_bytes(32));')"
+demo_port=${DEMO_PORT:-8080}
+php -S "127.0.0.1:$demo_port" -t example/public example/public/index.php &
+demo_pid=$!
+```
+
+### Try the API
+
+Once the server reports that it has started, register a synthetic child and record the first dose as North clinic staff.
+
+```sh
+url="http://127.0.0.1:$demo_port"
 child=$(curl -fsS "$url/children" \
   -H "Authorization: Bearer $DEMO_NORTH_TOKEN" -H 'Content-Type: application/json' \
   -d '{"name":"Example Child","birth_date":"2020-01-01"}' | jq -er .id)
@@ -28,7 +40,11 @@ child=$(curl -fsS "$url/children" \
 dose=$(curl -fsS "$url/children/$child/doses" \
   -H "Authorization: Bearer $DEMO_NORTH_TOKEN" -H 'Content-Type: application/json' \
   -d '{"code":"DEMO-A1","given_on":"2020-03-01"}' | jq -er .id)
+```
 
+Check the next due date, correct the recorded administration date, and check again.
+
+```sh
 curl -fsS "$url/children/$child/next-due" -H "Authorization: Bearer $DEMO_NORTH_TOKEN"
 
 curl -fsS -X PATCH "$url/children/$child/doses/$dose" \
@@ -36,11 +52,19 @@ curl -fsS -X PATCH "$url/children/$child/doses/$dose" \
   -d '{"revision":1,"given_on":"2020-03-03","reason":"Synthetic date transcription"}'
 
 curl -fsS "$url/children/$child/next-due" -H "Authorization: Bearer $DEMO_NORTH_TOKEN"
-curl -sS -o /dev/null -w '%{http_code}\n' "$url/children/$child/next-due" \
-  -H "Authorization: Bearer $DEMO_SOUTH_TOKEN"
 ```
 
-The next dose moves from March 29 to March 31, 2020. The south-clinic request returns HTTP 404. Each correction stores the previous date, reason, staff identity, and time. A stale revision returns HTTP 409. The [OpenAPI contract](openapi.json) documents the example endpoints.
+The correction moves the next due date from `2020-03-29` to `2020-03-31`. Each correction stores the previous date, reason, staff identity, and time. Submitting a correction with a stale revision returns HTTP 409.
+
+Verify that South clinic staff receive HTTP 404 for the same child, then stop the demo server.
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' "$url/children/$child/next-due" \
+  -H "Authorization: Bearer $DEMO_SOUTH_TOKEN"
+kill "$demo_pid"
+```
+
+See the [OpenAPI contract](openapi.json) for request fields and response schemas.
 
 ## Use the library in Laravel
 
